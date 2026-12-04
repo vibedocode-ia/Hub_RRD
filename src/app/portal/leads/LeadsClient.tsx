@@ -235,6 +235,7 @@ export default function LeadsClient({ initialLeads }: { initialLeads: LeadItem[]
                         <td className="py-2.5 px-3.5">
                           <Link
                             href={`/portal/leads/${lead.id}`}
+                            prefetch={false}
                             className="font-medium text-zinc-200 group-hover:text-white hover:underline block"
                           >
                             {lead.name}
@@ -264,13 +265,15 @@ export default function LeadsClient({ initialLeads }: { initialLeads: LeadItem[]
                           <div className="flex items-center justify-end gap-1.5">
                             <Link
                               href={`/portal/leads/${lead.id}`}
+                              prefetch={false}
                               className="inline-flex h-7 items-center rounded border border-white/[0.08] bg-zinc-900/80 px-2 text-[11px] font-medium text-cyan-300 hover:border-cyan-500/30 hover:bg-zinc-800 transition-colors"
                             >
                               Abrir
                             </Link>
                             {!lead.convertedAt && (
                               <Link
-                                href={`/portal/leads/${lead.id}/editar`}
+                                href={`/portal/leads/${lead.id}?edit=1`}
+                                prefetch={false}
                                 className="inline-flex h-7 items-center rounded border border-white/[0.08] bg-zinc-900/80 px-2 text-[11px] text-zinc-300 hover:border-white/[0.2] hover:bg-zinc-800 hover:text-white transition-colors"
                               >
                                 Editar
@@ -324,13 +327,15 @@ export default function LeadsClient({ initialLeads }: { initialLeads: LeadItem[]
                 <div className="mt-4 flex items-center justify-between border-t border-white/[0.06] pt-3">
                   <Link
                     href={`/portal/leads/${lead.id}`}
+                    prefetch={false}
                     className="rounded border border-white/[0.08] bg-zinc-900 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:text-white"
                   >
                     Ver Lead
                   </Link>
                   {!lead.convertedAt && (
                     <Link
-                      href={`/portal/leads/${lead.id}/editar`}
+                      href={`/portal/leads/${lead.id}?edit=1`}
+                      prefetch={false}
                       className="rounded border border-white/[0.08] bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400 hover:text-white"
                     >
                       Editar

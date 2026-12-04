@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { LOCAL_USER_ROLES } from '../permissions'
 import {
   PASSWORD_RECOVERY_TTL_MINUTES,
+  RECOVERY_FALLBACK_ORIGIN,
   RECOVERY_ISSUE_ERRORS,
   RECOVERY_PATH,
   decideRecoveryIssue,
@@ -91,7 +92,9 @@ test('generated tokens are 43-char base64url values persisted only as a sha256 h
   assert.equal(hash.includes(token), false)
 })
 
-test('the recovery link points at the existing recovery consumer page', () => {
+test('the recovery link is generated on the canonical production origin', () => {
   assert.equal(RECOVERY_PATH, '/recuperar-acesso')
-  assert.equal(recoveryUrl('https://rrd.example.com', 'TOKEN123'), 'https://rrd.example.com/recuperar-acesso?token=TOKEN123')
+  assert.equal(RECOVERY_FALLBACK_ORIGIN, 'https://rrd.vibedocode.pro')
+  // Production always mints the link on the canonical origin, never a request origin.
+  assert.equal(recoveryUrl(RECOVERY_FALLBACK_ORIGIN, 'SYNTHETIC-TOKEN'), 'https://rrd.vibedocode.pro/recuperar-acesso?token=SYNTHETIC-TOKEN')
 })

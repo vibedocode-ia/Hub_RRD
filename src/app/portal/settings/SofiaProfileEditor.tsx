@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 
 type Profile = {
@@ -11,6 +11,25 @@ export default function SofiaProfileEditor({ profiles }: { profiles: Profile[] }
   const [items, setItems] = useState(profiles);
   const [saving, setSaving] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profiles.length > 0) return;
+    let active = true;
+    fetch('/api/settings/sofia-profiles')
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        if (!res.ok) {
+          setMessage(data.error || 'Erro ao carregar perfis da Sofia.');
+          return;
+        }
+        if (Array.isArray(data.profiles)) setItems(data.profiles);
+      })
+      .catch(() => {
+        if (active) setMessage('Erro ao carregar perfis da Sofia.');
+      });
+    return () => { active = false; };
+  }, [profiles.length]);
 
   const update = (id: string, key: keyof Profile, value: string | boolean) => setItems(items.map(p => p.id === id ? { ...p, [key]: value } : p));
   const save = async (profile: Profile) => {

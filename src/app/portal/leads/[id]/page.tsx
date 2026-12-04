@@ -3,11 +3,13 @@ import { db, leads, leadAddresses, leadAuditEvents, leadProposals, leadServiceRe
 import { requireLocalPermission } from '@/lib/require-local-permission'
 import { redirect, notFound } from 'next/navigation'
 import LeadDetailClient from './LeadDetailClient'
-type Params = { params: Promise<{ id: string }> }
+type Params = { params: Promise<{ id: string }>; searchParams?: Promise<{ edit?: string }> }
 export const dynamic = 'force-dynamic'
-export default async function LeadPage({ params }: Params) {
+export default async function LeadPage({ params, searchParams }: Params) {
   if (!await requireLocalPermission('crm.read')) redirect('/portal')
   const { id } = await params
+  const query = searchParams ? await searchParams : {}
+  const initialEdit = query.edit === '1' || query.edit === 'true'
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) notFound()
   if (!db) return <p>Banco indisponível.</p>
   const [lead] = await db.select().from(leads).where(eq(leads.id, id)).limit(1)
@@ -23,5 +25,5 @@ export default async function LeadPage({ params }: Params) {
   ])
   const serializedLead = JSON.parse(JSON.stringify(lead))
   const readOnly = !await requireLocalPermission('crm.write') || Boolean(lead.convertedAt || lead.convertedClientId)
-  return <LeadDetailClient lead={serializedLead} address={JSON.parse(JSON.stringify(addresses[0] || null))} requests={JSON.parse(JSON.stringify(requests))} proposals={JSON.parse(JSON.stringify(proposals))} documents={JSON.parse(JSON.stringify(documents))} officialDocuments={JSON.parse(JSON.stringify(officialDocs.map(doc => ({ ...doc, previewUrl: `/portal/documentos/preview/${doc.id}` }))))} audit={JSON.parse(JSON.stringify(audit))} readOnly={readOnly} />
+  return <LeadDetailClient lead={serializedLead} address={JSON.parse(JSON.stringify(addresses[0] || null))} requests={JSON.parse(JSON.stringify(requests))} proposals={JSON.parse(JSON.stringify(proposals))} documents={JSON.parse(JSON.stringify(documents))} officialDocuments={JSON.parse(JSON.stringify(officialDocs.map(doc => ({ ...doc, previewUrl: `/portal/documentos/preview/${doc.id}` }))))} audit={JSON.parse(JSON.stringify(audit))} readOnly={readOnly} initialEdit={initialEdit} />
 }

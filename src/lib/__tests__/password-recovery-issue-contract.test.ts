@@ -73,7 +73,7 @@ test('the one-time link and the 15-minute TTL are returned only after the author
   const route = read(ROUTE)
   assert.match(route, /PASSWORD_RECOVERY_TTL_MINUTES/)
   assert.match(route, /expiresAt = recoveryExpiry\(now, PASSWORD_RECOVERY_TTL_MINUTES\)/)
-  assert.match(route, /url: recoveryUrl\(req\.nextUrl\.origin, rawToken\)/)
+  assert.match(route, /url: recoveryUrl\(origin\.origin, rawToken\)/)
   assert.ok(route.indexOf('if (!decision.ok)') < route.indexOf('url: recoveryUrl'), 'the URL must only be built after the decision guard')
 })
 

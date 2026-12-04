@@ -1,5 +1,28 @@
 # Atualizações do Projeto — RR Desentupidora
 
+## V1.02.01 — 2026-12-04 — Correções P0/P1/P2 e Hardening de Recuperação de Senha
+
+**Commit:** `release: Version V1.02.01`
+**Tipo:** PATCH — Correção de links quebrados, semântica REST em serviços, governança SSR de Sofia, títulos de página e trava de origem na recuperação de senha.
+
+### O que mudou:
+- **Hardening de Origem na Recuperação de Senha:**
+  - Portado `resolveRecoveryOrigin`, `RECOVERY_ALLOWED_HOSTS` (`['rrd.vibedocode.pro']`), `RECOVERY_FALLBACK_ORIGIN` e `RRD_PUBLIC_BASE_URL` para `src/lib/password-recovery.ts` e `.env.example`.
+  - Rotas `POST /api/settings/people/[id]/password-recovery` (preservando `legacyPeopleGuard()`) e `POST /api/internal/password-recovery` passam a resolver a origem exclusivamente por configuração allowlisted (nunca via `req.nextUrl.origin` / `Host` header).
+- **Leads (`/portal/leads`):**
+  - Corrigidos links 404 `/portal/leads/${lead.id}/editar` em `LeadsClient.tsx` para `/portal/leads/${lead.id}?edit=1` com `prefetch={false}`.
+  - Suporte a `searchParams.edit` em `portal/leads/[id]/page.tsx` e `initialEdit` em `LeadDetailClient.tsx` para abrir a ficha já em modo de edição.
+- **Catálogo de Serviços (`PATCH /api/services/[id]`):**
+  - Validador parcial dedicado em `src/lib/validation/services.ts` (`parseServicePatchPayload` e `isValidServiceId`).
+  - Atualizações parciais (preço, status, descrição, etc.) não exigem mais `name` e preservam campos omitidos.
+- **Governança SSR da Sofia (`/portal/settings/sofia`):**
+  - Gate obrigatório `requireLocalPermission('settings.manage')` antes de qualquer consulta ao banco em `settings/sofia/page.tsx`.
+  - Removido `db.insert(...).onConflictDoNothing()` do carregamento SSR da página; bootstrap em banco vazio delegado via `GET /api/settings/sofia-profiles` autorizado no `SofiaProfileEditor.tsx`.
+- **Metadados de Navegação:**
+  - Adicionado `export const metadata = { title: '...' }` em `contatos/page.tsx`, `agenda/page.tsx`, `financeiro/contas/page.tsx` e `settings/google/page.tsx`.
+- **Testes:**
+  - Novos testes automatizados em `password-recovery-origin.test.ts`, `service-patch.test.ts` e `portal-p1-fixes.test.ts`.
+
 ## V1.02.00 — 2026-11-12 — Reformulação Visual VDC-pro-Dashboard (Eliminação do AI Slop)
 
 **Commit:** `release: Version V1.02.00`
