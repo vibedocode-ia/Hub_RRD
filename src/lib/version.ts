@@ -1,6 +1,6 @@
 // RR Desentupidora — Site + Hub RRD · versionamento VibeDoCode (obrigatório)
-export const VERSION          = 'V1.02.01';
-export const APP_VERSION      = '1.02.01';
+export const VERSION          = 'V1.02.02';
+export const APP_VERSION      = '1.02.02';
 export const APP_VERSION_DATE = '2026-12-04';
 export const APP_NAME         = 'RR Desentupidora';
 export const APP_DESCRIPTION  =

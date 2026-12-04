@@ -1,5 +1,17 @@
 # Atualizações do Projeto — RR Desentupidora
 
+## V1.02.02 — 2026-12-04 — Upgrade de Segurança Next.js (`16.4.3 → 16.5.0`)
+
+**Commit:** `release: Version V1.02.02`
+**Tipo:** PATCH — Atualização de segurança do framework Next.js para `16.5.0`, zerando todos os 7 avisos moderados do `npm audit`.
+
+### O que mudou:
+- **Segurança & Dependências:**
+  - Atualizado `next` de `16.4.3` para `16.5.0` (com `package-lock.json` sincronizado via `--save-exact --ignore-scripts`).
+  - `npm audit` zerado (`0` vulnerabilidades em todo o projeto, mitigando os 7 advisories da faixa `16.0.0 <= 16.4.4`, incluindo exposição `HttpOnly` em Edge, bypass SVG em otimização de imagem e encaminhamento em self-hosted).
+- **Validação:**
+  - `npx tsc --noEmit`, `npm run test:unit` e `npm run build` validados com `next@16.5.0`.
+
 ## V1.02.01 — 2026-12-04 — Correções P0/P1/P2 e Hardening de Recuperação de Senha
 
 **Commit:** `release: Version V1.02.01`
