@@ -187,19 +187,19 @@ export function safeClientSummary(client: { id: string; name: string; phone: str
 }
 export type SofiaDomainAction =
   | 'list_stock' | 'adjust_stock' | 'create_financial_entry' | 'list_financial_entries' | 'get_financial_summary' | 'update_financial_entry' | 'delete_financial_entry'
-  | 'list_vehicles' | 'create_vehicle' | 'update_vehicle' | 'archive_vehicle'
-  | 'list_teams' | 'create_team' | 'update_team'
-  | 'list_equipment' | 'create_equipment' | 'update_equipment'
-  | 'list_agenda' | 'list_service_requests' | 'create_service_request' | 'update_service_request'
+  | 'list_vehicles' | 'create_vehicle' | 'update_vehicle' | 'archive_vehicle' | 'delete_vehicle'
+  | 'list_teams' | 'create_team' | 'update_team' | 'delete_team'
+  | 'list_equipment' | 'create_equipment' | 'update_equipment' | 'delete_equipment'
+  | 'list_agenda' | 'list_service_requests' | 'create_service_request' | 'update_service_request' | 'delete_service_request'
   | 'list_documents' | 'update_document' | 'archive_document' | 'delete_document' | 'delete_service_draft'
-  | 'create_catalog_service' | 'update_catalog_service' | 'archive_catalog_service'
+  | 'create_catalog_service' | 'update_catalog_service' | 'archive_catalog_service' | 'delete_catalog_service'
 
 const DOMAIN_ACTIONS = new Set<SofiaDomainAction>([
   'list_stock', 'adjust_stock', 'create_financial_entry', 'list_financial_entries', 'get_financial_summary', 'update_financial_entry', 'delete_financial_entry',
-  'list_vehicles', 'create_vehicle', 'update_vehicle', 'archive_vehicle',
-  'list_teams', 'create_team', 'update_team', 'list_equipment', 'create_equipment', 'update_equipment',
-  'list_agenda', 'list_service_requests', 'create_service_request', 'update_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document', 'delete_service_draft',
-  'create_catalog_service', 'update_catalog_service', 'archive_catalog_service',
+  'list_vehicles', 'create_vehicle', 'update_vehicle', 'archive_vehicle', 'delete_vehicle',
+  'list_teams', 'create_team', 'update_team', 'delete_team', 'list_equipment', 'create_equipment', 'update_equipment', 'delete_equipment',
+  'list_agenda', 'list_service_requests', 'create_service_request', 'update_service_request', 'delete_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document', 'delete_service_draft',
+  'create_catalog_service', 'update_catalog_service', 'archive_catalog_service', 'delete_catalog_service',
 ])
 export const isSofiaDomainAction = (action: unknown): action is SofiaDomainAction => DOMAIN_ACTIONS.has(action as SofiaDomainAction)
 const isUuid = (value: unknown) => /^[0-9a-f-]{36}$/i.test(clean(value, 40))
@@ -282,6 +282,11 @@ export function parseSofiaDomainAction(raw: unknown): { ok: true; action: SofiaD
   if (action === 'list_documents' && data.docType !== undefined && !['ORCAMENTO', 'ORCAMENTO_TECNICO', 'RECIBO_GARANTIA', 'LAUDO_TECNICO'].includes(clean(data.docType, 32))) return { ok: false, error: 'Tipo de documento inválido.' }
   if (action === 'update_document' && (!isUuid(data.documentId) || !['status', 'paymentMethod', 'warrantyTerms', 'technicalNotes'].some(key => data[key] !== undefined))) return { ok: false, error: 'Documento inválido.' }
   if (action === 'archive_document' && !isUuid(data.documentId)) return { ok: false, error: 'Documento inválido.' }
+  if (action === 'delete_team' && !isUuid(data.teamId)) return { ok: false, error: 'Equipe inválida.' }
+  if (action === 'delete_vehicle' && !isUuid(data.vehicleId)) return { ok: false, error: 'Veículo inválido.' }
+  if (action === 'delete_equipment' && !isUuid(data.equipmentId)) return { ok: false, error: 'Equipamento inválido.' }
+  if (action === 'delete_catalog_service' && !isUuid(data.serviceId)) return { ok: false, error: 'Serviço inválido.' }
+  if (action === 'delete_service_request' && !isUuid(data.requestId)) return { ok: false, error: 'Chamado inválido.' }
   if (action === 'delete_document' && !isUuid(data.documentId)) return { ok: false, error: 'Documento inválido.' }
   if (action === 'delete_document' && data.force !== undefined && typeof data.force !== 'boolean') return { ok: false, error: 'Confirmação de exclusão inválida.' }
   return { ok: true, action, data }

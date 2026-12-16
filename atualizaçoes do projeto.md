@@ -1,3 +1,6 @@
+### V1.02.05 (2026-12-16) - Sofia/MCP: poder total com confirmacao force=true para delete_team, delete_vehicle, delete_equipment, delete_catalog_service e delete_service_request
+- **Release:** Site + Hub RRD.
+
 ### V1.02.04 (2026-12-16) - Sofia/MCP: list_archived_clients, unarchive_client, create_service_request, clientId no financeiro e mensagem clara para valor negativo
 - **Release:** Site + Hub RRD.
 

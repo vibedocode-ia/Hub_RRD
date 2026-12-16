@@ -230,9 +230,15 @@ export async function POST(req: NextRequest) {
     const domain = parseSofiaDomainAction(rawBody)
     if (domain.ok) {
       const { action, data } = domain
-      if (action === 'create_catalog_service' || action === 'update_catalog_service' || action === 'archive_catalog_service') {
+      if (action === 'create_catalog_service' || action === 'update_catalog_service' || action === 'archive_catalog_service' || action === 'delete_catalog_service') {
         const replay = await db.select({ id: sofiaEvents.id }).from(sofiaEvents).where(eq(sofiaEvents.idempotencyKey, correlationId)).limit(1)
         if (replay[0]) return reply({ success: true, alreadyProcessed: true, action }, 200, correlationId)
+        if (action === 'delete_catalog_service') {
+          const [deleted] = await db.delete(serviceCatalog).where(eq(serviceCatalog.id, String(data.serviceId))).returning({ id: serviceCatalog.id, name: serviceCatalog.name })
+          if (!deleted) return reply({ success: false, error: 'Serviço não encontrado.' }, 404, correlationId)
+          await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, serviceId: deleted.id }, intentDetected: 'service_catalog_delete', status: 'PROCESSED' })
+          return reply({ success: true, action, deleted }, 200, correlationId)
+        }
         const serviceId = String(data.serviceId || '')
         if (action === 'archive_catalog_service') {
           const [service] = await db.update(serviceCatalog).set({ status: 'INACTIVE', updatedAt: new Date() }).where(and(eq(serviceCatalog.id, serviceId), eq(serviceCatalog.status, 'ACTIVE'))).returning()
@@ -370,6 +376,19 @@ export async function POST(req: NextRequest) {
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, teamId: team.id, fields: Object.keys(data).filter(key => key !== 'teamId') }, intentDetected: 'team_update', status: 'PROCESSED' })
         return reply({ success: true, action, team: { id: team.id, name: team.name, leaderName: team.leaderName, active: team.isActive } }, 200, correlationId)
       }
+      if (action === 'delete_team') {
+        const teamId = String(data.teamId)
+        const [team] = await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.id, teamId)).limit(1)
+        if (!team) return reply({ success: false, error: 'Equipe não encontrada.' }, 404, correlationId)
+        const [linkedReq] = await db.select({ id: serviceRequests.id }).from(serviceRequests).where(eq(serviceRequests.assignedTeamId, teamId)).limit(1)
+        if (linkedReq && data.force !== true) {
+          return reply({ success: false, action, error: 'Equipe possui chamados vinculados. Confirme com force=true para desvincular e excluir.' }, 409, correlationId)
+        }
+        if (linkedReq) await db.update(serviceRequests).set({ assignedTeamId: null }).where(eq(serviceRequests.assignedTeamId, teamId))
+        await db.delete(teams).where(eq(teams.id, teamId))
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, teamId }, intentDetected: 'team_delete', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: team }, 200, correlationId)
+      }
       if (action === 'create_vehicle') {
         const [vehicle] = await db.insert(vehicles).values({ name: clean(data.name, 160), type: clean(data.type, 64), plate: clean(data.plate, 32) || null, isActive: data.isActive !== false }).returning()
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, vehicleId: vehicle.id }, intentDetected: 'vehicle_create', status: 'PROCESSED' })
@@ -382,6 +401,19 @@ export async function POST(req: NextRequest) {
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, vehicleId: vehicle.id, fields: Object.keys(data).filter(key => key !== 'vehicleId') }, intentDetected: 'vehicle_update', status: 'PROCESSED' })
         return reply({ success: true, action, vehicle: safeVehicleSummary(vehicle) }, 200, correlationId)
       }
+      if (action === 'delete_vehicle') {
+        const vehicleId = String(data.vehicleId)
+        const [vehicle] = await db.select({ id: vehicles.id, name: vehicles.name }).from(vehicles).where(eq(vehicles.id, vehicleId)).limit(1)
+        if (!vehicle) return reply({ success: false, error: 'Veículo não encontrado.' }, 404, correlationId)
+        const [linkedReq] = await db.select({ id: serviceRequests.id }).from(serviceRequests).where(eq(serviceRequests.vehicleId, vehicleId)).limit(1)
+        if (linkedReq && data.force !== true) {
+          return reply({ success: false, action, error: 'Veículo possui chamados vinculados. Confirme com force=true para desvincular e excluir.' }, 409, correlationId)
+        }
+        if (linkedReq) await db.update(serviceRequests).set({ vehicleId: null }).where(eq(serviceRequests.vehicleId, vehicleId))
+        await db.delete(vehicles).where(eq(vehicles.id, vehicleId))
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, vehicleId }, intentDetected: 'vehicle_delete', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: vehicle }, 200, correlationId)
+      }
       if (action === 'create_equipment') {
         const [item] = await db.insert(equipment).values({ name: clean(data.name, 160), code: clean(data.code, 64) || null, isActive: data.isActive !== false }).returning()
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, equipmentId: item.id }, intentDetected: 'equipment_create', status: 'PROCESSED' })
@@ -393,6 +425,19 @@ export async function POST(req: NextRequest) {
         if (!item) return reply({ success: false, error: 'Equipamento não encontrado.' }, 404, correlationId)
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, equipmentId: item.id, fields: Object.keys(data).filter(key => key !== 'equipmentId') }, intentDetected: 'equipment_update', status: 'PROCESSED' })
         return reply({ success: true, action, equipment: { id: item.id, name: item.name, code: item.code, active: item.isActive } }, 200, correlationId)
+      }
+      if (action === 'delete_equipment') {
+        const equipmentId = String(data.equipmentId)
+        const [item] = await db.select({ id: equipment.id, name: equipment.name }).from(equipment).where(eq(equipment.id, equipmentId)).limit(1)
+        if (!item) return reply({ success: false, error: 'Equipamento não encontrado.' }, 404, correlationId)
+        const [linkedReq] = await db.select({ id: serviceRequests.id }).from(serviceRequests).where(eq(serviceRequests.equipmentId, equipmentId)).limit(1)
+        if (linkedReq && data.force !== true) {
+          return reply({ success: false, action, error: 'Equipamento possui chamados vinculados. Confirme com force=true para desvincular e excluir.' }, 409, correlationId)
+        }
+        if (linkedReq) await db.update(serviceRequests).set({ equipmentId: null }).where(eq(serviceRequests.equipmentId, equipmentId))
+        await db.delete(equipment).where(eq(equipment.id, equipmentId))
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, equipmentId }, intentDetected: 'equipment_delete', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: item }, 200, correlationId)
       }
       if (action === 'create_service_request') {
         const clientId = String(data.clientId)
@@ -437,6 +482,20 @@ export async function POST(req: NextRequest) {
         if (!request) return reply({ success: false, error: 'Chamado não encontrado.' }, 404, correlationId)
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, requestId: request.id, fields: Object.keys(data).filter(key => key !== 'requestId') }, intentDetected: 'service_request_update', status: 'PROCESSED' })
         return reply({ success: true, action, request: { id: request.id, code: request.code, status: request.status } }, 200, correlationId)
+      }
+      if (action === 'delete_service_request') {
+        const requestId = String(data.requestId)
+        const [request] = await db.select({ id: serviceRequests.id, code: serviceRequests.code }).from(serviceRequests).where(eq(serviceRequests.id, requestId)).limit(1)
+        if (!request) return reply({ success: false, error: 'Chamado não encontrado.' }, 404, correlationId)
+        const [linkedDoc] = await db.select({ id: officialDocuments.id }).from(officialDocuments).where(eq(officialDocuments.serviceRequestId, requestId)).limit(1)
+        if (linkedDoc && data.force !== true) {
+          return reply({ success: false, action, error: 'Chamado possui documentos oficiais vinculados. Confirme com force=true para desvincular e excluir.' }, 409, correlationId)
+        }
+        if (linkedDoc) await db.update(officialDocuments).set({ serviceRequestId: null }).where(eq(officialDocuments.serviceRequestId, requestId))
+        await db.delete(agendaEvents).where(eq(agendaEvents.serviceRequestId, requestId))
+        await db.delete(serviceRequests).where(eq(serviceRequests.id, requestId))
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, requestId }, intentDetected: 'service_request_delete', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: request }, 200, correlationId)
       }
       if (action === 'update_document') return reply({ success: false, error: 'Documento oficial é imutável. Emita uma nova versão para alterar seus dados.' }, 409, correlationId)
       if (action === 'archive_document') {
