@@ -5,7 +5,7 @@ type AgendaRequest = { id: string; scheduledAt: string | Date | null; archivedAt
 type AgendaEvent = { id: string; startsAt: string | Date; endsAt: string | Date; status: string; serviceRequestArchivedAt?: string | Date | null }
 export function agendaReadResult<R extends AgendaRequest, E extends AgendaEvent>(requests: readonly R[], events: readonly E[], input: Record<string, unknown>, now = new Date()) {
   const data = agendaQuerySchema.parse(input)
-  const range = resolveQueryRange(data.date || data.startDate ? data : { ...data, period: 'HOJE' }, now)
+  const range = resolveQueryRange(data.date || data.startDate ? data : { ...data, period: data.period || 'HOJE' }, now)
   const start = Date.parse(range.start!), end = Date.parse(range.endExclusive!)
   const scheduledRequests = requests.filter(row => !row.archivedAt && row.scheduledAt && Date.parse(String(row.scheduledAt)) >= start && Date.parse(String(row.scheduledAt)) < end)
     .sort((a, b) => new Date(a.scheduledAt!).getTime() - new Date(b.scheduledAt!).getTime() || a.id.localeCompare(b.id))
@@ -18,7 +18,7 @@ export function agendaReadResult<R extends AgendaRequest, E extends AgendaEvent>
     coverage: { scheduledRequests: coverage(scheduledRequests.length), events: coverage(localEvents.length) } }
 }
 
-export type QueryDates = { date?: string; startDate?: string; endDate?: string; period?: 'HOJE' | 'SEMANA_ATUAL' | 'MES_ATUAL' | 'TODOS'; timeZone?: string }
+export type QueryDates = { date?: string; startDate?: string; endDate?: string; period?: 'HOJE' | 'SEMANA_ATUAL' | 'MES_ATUAL' | 'MES_ANTERIOR' | 'TODOS'; timeZone?: string }
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
 function localDate(now: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now)
@@ -49,7 +49,16 @@ export function resolveQueryRange(input: QueryDates, now = new Date()) {
     startDate = referenceDate
     if (data.period === 'SEMANA_ATUAL') startDate = addDays(referenceDate, -((new Date(`${referenceDate}T12:00:00Z`).getUTCDay() + 6) % 7))
     if (data.period === 'MES_ATUAL') startDate = `${referenceDate.slice(0, 7)}-01`
-    endDate = data.period === 'HOJE' ? startDate : data.period === 'SEMANA_ATUAL' ? addDays(startDate, 6) : addDays(new Date(Date.UTC(Number(startDate.slice(0, 4)), Number(startDate.slice(5, 7)), 1, 12)).toISOString().slice(0, 10), -1)
+    if (data.period === 'MES_ANTERIOR') {
+      const year = Number(referenceDate.slice(0, 4))
+      const month = Number(referenceDate.slice(5, 7))
+      const prevFirst = new Date(Date.UTC(year, month - 2, 1, 12)).toISOString().slice(0, 10)
+      const prevLast = addDays(`${referenceDate.slice(0, 7)}-01`, -1)
+      startDate = prevFirst
+      endDate = prevLast
+    } else {
+      endDate = data.period === 'HOJE' ? startDate : data.period === 'SEMANA_ATUAL' ? addDays(startDate, 6) : addDays(new Date(Date.UTC(Number(startDate.slice(0, 4)), Number(startDate.slice(5, 7)), 1, 12)).toISOString().slice(0, 10), -1)
+    }
   }
   return { start: startDate ? midnight(startDate, zone) : null, endExclusive: endDate ? midnight(addDays(endDate, 1), zone) : null, timeZone: zone, referenceDate }
 }

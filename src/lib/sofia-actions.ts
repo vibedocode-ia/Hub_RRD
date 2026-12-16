@@ -156,7 +156,8 @@ export function parseSofiaClientAction(raw: unknown): { ok: true; action: SofiaC
     if (hasId === Boolean(name)) return { ok: false, error: 'Informe exatamente nome ou ID do cliente.' }
   }
   if (action === 'create_client') {
-    if (!clean(data.name, 160) || !digits(data.phone)) return { ok: false, error: 'Nome e telefone são obrigatórios.' }
+    const phoneDigits = digits(data.phone)
+    if (!clean(data.name, 160) || phoneDigits.length < 10 || phoneDigits.length > 15) return { ok: false, error: 'Nome e telefone válido (10 a 15 dígitos) são obrigatórios.' }
     if (data.document && !validCpf(data.document)) return { ok: false, error: 'CPF inválido. Corrija o documento antes de cadastrar.' }
   }
   if (action === 'update_client') {
@@ -168,7 +169,10 @@ export function parseSofiaClientAction(raw: unknown): { ok: true; action: SofiaC
     for (const field of ['street', 'number', 'neighborhood', 'city', 'state'] as const) if (data[field] !== undefined && !clean(data[field], field === 'state' ? 2 : 160)) return { ok: false, error: 'Campo de endereço inválido.' }
     for (const field of ['complement', 'floorOrUnit', 'zipCode', 'referencePoint', 'serviceAccessNotes', 'propertyType'] as const) if (data[field] !== undefined && typeof data[field] !== 'string') return { ok: false, error: 'Campo de endereço inválido.' }
     if (data.needsCondominiumAuthorization !== undefined && typeof data.needsCondominiumAuthorization !== 'boolean') return { ok: false, error: 'Autorização de condomínio inválida.' }
-    if (data.phone !== undefined && !digits(data.phone)) return { ok: false, error: 'Telefone inválido.' }
+    if (data.phone !== undefined) {
+      const phoneDigits = digits(data.phone)
+      if (phoneDigits.length < 10 || phoneDigits.length > 15) return { ok: false, error: 'Telefone inválido. Informe DDD e número (10 a 15 dígitos).' }
+    }
     if (data.document && !validCpf(data.document)) return { ok: false, error: 'CPF inválido. Corrija o documento antes de atualizar.' }
   }
   if (action === 'archive_client' && !/^[0-9a-f-]{36}$/i.test(clean(data.clientId, 40))) return { ok: false, error: 'Cliente inválido.' }
@@ -181,21 +185,22 @@ export function safeClientSummary(client: { id: string; name: string; phone: str
   return { id: client.id, name: client.name, phone: `***${digits(client.phone).slice(-4)}`, active: client.isActive }
 }
 export type SofiaDomainAction =
-  | 'list_stock' | 'adjust_stock' | 'create_financial_entry' | 'list_financial_entries' | 'get_financial_summary' | 'update_financial_entry'
+  | 'list_stock' | 'adjust_stock' | 'create_financial_entry' | 'list_financial_entries' | 'get_financial_summary' | 'update_financial_entry' | 'delete_financial_entry'
   | 'list_vehicles' | 'create_vehicle' | 'update_vehicle' | 'archive_vehicle'
   | 'list_teams' | 'create_team' | 'update_team'
   | 'list_equipment' | 'create_equipment' | 'update_equipment'
   | 'list_agenda' | 'list_service_requests' | 'update_service_request'
-  | 'list_documents' | 'update_document' | 'archive_document' | 'delete_document'
+  | 'list_documents' | 'update_document' | 'archive_document' | 'delete_document' | 'delete_service_draft'
   | 'create_catalog_service' | 'update_catalog_service' | 'archive_catalog_service'
 
 const DOMAIN_ACTIONS = new Set<SofiaDomainAction>([
-  'list_stock', 'adjust_stock', 'create_financial_entry', 'list_financial_entries', 'get_financial_summary', 'update_financial_entry',
+  'list_stock', 'adjust_stock', 'create_financial_entry', 'list_financial_entries', 'get_financial_summary', 'update_financial_entry', 'delete_financial_entry',
   'list_vehicles', 'create_vehicle', 'update_vehicle', 'archive_vehicle',
   'list_teams', 'create_team', 'update_team', 'list_equipment', 'create_equipment', 'update_equipment',
-  'list_agenda', 'list_service_requests', 'update_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document',
+  'list_agenda', 'list_service_requests', 'update_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document', 'delete_service_draft',
   'create_catalog_service', 'update_catalog_service', 'archive_catalog_service',
 ])
+export const isSofiaDomainAction = (action: unknown): action is SofiaDomainAction => DOMAIN_ACTIONS.has(action as SofiaDomainAction)
 const isUuid = (value: unknown) => /^[0-9a-f-]{36}$/i.test(clean(value, 40))
 const decimal = (value: unknown) => {
   const normalized = clean(value, 32).replace(',', '.')
@@ -248,7 +253,9 @@ export function parseSofiaDomainAction(raw: unknown): { ok: true; action: SofiaD
     if (!['name', 'category', 'description', 'basePrice', 'priceNotes', 'warrantyDays', 'defaultDurationMinutes', 'requiresInspection', 'isEmergencyEligible', 'displayOrder', 'status'].some(key => data[key] !== undefined)) return { ok: false, error: 'Nenhum campo de serviço informado.' }
   }
   if (action === 'archive_catalog_service' && !isUuid(data.serviceId)) return { ok: false, error: 'Serviço inválido.' }
-  if (['list_financial_entries', 'get_financial_summary'].includes(action) && data.period !== undefined && !['HOJE', 'SEMANA_ATUAL', 'MES_ATUAL', 'TODOS'].includes(clean(data.period, 16))) return { ok: false, error: 'Período financeiro inválido.' }
+  if (['list_financial_entries', 'get_financial_summary'].includes(action) && data.period !== undefined && !['HOJE', 'SEMANA_ATUAL', 'MES_ATUAL', 'MES_ANTERIOR', 'TODOS'].includes(clean(data.period, 16))) return { ok: false, error: 'Período financeiro inválido.' }
+  if (action === 'delete_financial_entry' && !isUuid(data.entryId)) return { ok: false, error: 'Lançamento financeiro inválido.' }
+  if (action === 'delete_service_draft' && !isUuid(data.draftId)) return { ok: false, error: 'Rascunho inválido.' }
   if (action === 'update_financial_entry') {
     if (!isUuid(data.entryId) || !['type', 'amount', 'description', 'category', 'status', 'date'].some(key => data[key] !== undefined)) return { ok: false, error: 'Lançamento financeiro inválido.' }
     if (data.type !== undefined && !['RECEITA', 'DESPESA'].includes(clean(data.type, 16))) return { ok: false, error: 'Tipo financeiro inválido.' }

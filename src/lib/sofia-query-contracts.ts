@@ -12,11 +12,14 @@ const rangeFields = { date: calendarDate.optional(), startDate: calendarDate.opt
 const validRange = (data: { date?: string; startDate?: string; endDate?: string }) => !((data.date && (data.startDate || data.endDate)) || Boolean(data.startDate) !== Boolean(data.endDate) || (data.startDate && data.endDate && data.startDate > data.endDate))
 export const financialQuerySchema = z.object({
   ...rangeFields,
-  period: z.enum(['HOJE', 'SEMANA_ATUAL', 'MES_ATUAL', 'TODOS']).optional(),
+  period: z.enum(['HOJE', 'SEMANA_ATUAL', 'MES_ATUAL', 'MES_ANTERIOR', 'TODOS']).optional(),
   type: z.enum(['RECEITA', 'DESPESA']).optional(),
   status: z.enum(['PENDENTE', 'EFETIVADO', 'ATRASADO', 'CANCELADO']).optional(),
 }).strict().refine(data => validRange(data) && !(data.period && (data.date || data.startDate)), 'Período ambíguo ou inválido.')
-export const agendaQuerySchema = z.object({ ...rangeFields }).strict().refine(validRange, 'Intervalo inválido.')
+export const agendaQuerySchema = z.object({
+  ...rangeFields,
+  period: z.enum(['HOJE', 'SEMANA_ATUAL', 'MES_ATUAL', 'TODOS']).optional(),
+}).strict().refine(data => validRange(data) && !(data.period && (data.date || data.startDate)), 'Intervalo inválido.')
 export const stockQuerySchema = z.object({ query: z.string().trim().max(160).optional() }).strict()
 const financeFields = {
   type: z.enum(['RECEITA', 'DESPESA']), amount: positiveDecimal,

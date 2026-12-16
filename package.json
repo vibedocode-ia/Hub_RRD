@@ -1,6 +1,6 @@
 {
   "name": "rrdesentupidora-site-hub",
-  "version": "1.02.02",
+  "version": "1.02.03",
   "private": true,
   "scripts": {
     "dev": "next dev",

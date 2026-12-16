@@ -1,3 +1,6 @@
+### V1.02.03 (2026-12-16) - Correcoes Sofia/MCP: agenda por periodo, MES_ANTERIOR financeiro, cobertura, id equipes, deduplicacao CRM, validacao rascunhos e exclusao
+- **Release:** Site + Hub RRD.
+
 # Atualizações do Projeto — RR Desentupidora
 
 ## V1.02.02 — 2026-12-04 — Upgrade de Segurança Next.js (`16.4.3 → 16.5.0`)

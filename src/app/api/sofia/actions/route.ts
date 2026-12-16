@@ -5,7 +5,7 @@ import { db, agendaEvents, clientAddresses, clients, equipment, financeiroLancam
 import { validateStockAdjustment } from '@/lib/inventory'
 import { FinancialEntrySchema } from '@/lib/validation/financeiro'
 import { normalizeDocumentDraft, documentDraftContract, OPTIONAL_FIELD_CONSENT } from '@/lib/sofia-document-draft'
-import { SofiaActionRequest, pendingDraftFields, digits, parseSofiaClientAction, parseSofiaDomainAction, safeClientSummary, safeStockSummary, safeVehicleSummary } from '@/lib/sofia-actions'
+import { SofiaActionRequest, pendingDraftFields, digits, isSofiaDomainAction, parseSofiaClientAction, parseSofiaDomainAction, safeClientSummary, safeStockSummary, safeVehicleSummary } from '@/lib/sofia-actions'
 import { canExecuteRrdSofiaAction, normalizeRrdPhone, SOFIA_LOCAL_PERMISSION } from '@/lib/sofia-local-access'
 import { selectSofiaDocumentTemplate, publicSofiaDocumentTemplate, unknownDocumentFields } from '@/lib/sofia-document-template'
 import { draftOwnership, type CentralDocumentAuthor } from '@/lib/sofia-document-author'
@@ -119,7 +119,7 @@ export async function POST(req: NextRequest) {
         return reply({ success: true, action: input.action, services }, 200, correlationId)
       }
       if (input.action === 'list_active_teams') {
-        const activeTeams = await db.select({ name: teams.name, leaderName: teams.leaderName }).from(teams).where(eq(teams.isActive, true)).orderBy(asc(teams.name)).limit(20)
+        const activeTeams = await db.select({ id: teams.id, name: teams.name, leaderName: teams.leaderName }).from(teams).where(eq(teams.isActive, true)).orderBy(asc(teams.name)).limit(20)
         return reply({ success: true, action: input.action, teams: activeTeams }, 200, correlationId)
       }
       if (input.action === 'update_service_draft') {
@@ -210,9 +210,14 @@ export async function POST(req: NextRequest) {
       if (existing[0]) { const replay = documentDraftContract(existing[0].draftPayload as Record<string, unknown>); return reply({ success: true, alreadyProcessed: true, draftId: existing[0].id, pendingFields: existing[0].pendingFields, confirmedValues: replay.confirmedValues, missingRequiredFields: replay.missingRequiredFields, missingOptionalFields: replay.missingOptionalFields, optionalOmissionConsent: replay.optionalOmissionConsent, nextAction: replay.nextAction }, existing[0].status === SOFIA_DRAFT_STATUS.COLLECTING ? 202 : 200, correlationId) }
       const [collision] = await db.select({ id: sofiaDrafts.id }).from(sofiaDrafts).where(eq(sofiaDrafts.correlationId, correlationId)).limit(1)
       if (collision) return reply({ success: false, error: 'Chave de idempotência pertence a outra autoria.' }, 409, correlationId)
-      if (input.documentFields) {
-        const selected = await selectSofiaDocumentTemplate(input.docType || 'ORCAMENTO', input.templateId)
-        if (!selected || unknownDocumentFields(selected.fieldSchema, input.documentFields).length) return reply({ success: false, error: 'Campos não pertencem ao modelo ativo.' }, 422, correlationId)
+      const selected = await selectSofiaDocumentTemplate(input.docType || 'ORCAMENTO', input.templateId)
+      if (!selected) return reply({ success: false, error: 'Modelo ativo não encontrado para este tipo de documento.' }, 422, correlationId)
+      if (input.documentFields && unknownDocumentFields(selected.fieldSchema, input.documentFields).length) {
+        return reply({ success: false, error: 'Campos não pertencem ao modelo ativo.' }, 422, correlationId)
+      }
+      if (input.clientId) {
+        const [existingClient] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, input.clientId), eq(clients.isActive, true))).limit(1)
+        if (!existingClient) return reply({ success: false, error: 'Cliente não encontrado.' }, 404, correlationId)
       }
       const canonical = normalizeDocumentDraft({}, input as unknown as Record<string, unknown>)
       const contract = documentDraftContract(canonical)
@@ -273,8 +278,8 @@ export async function POST(req: NextRequest) {
       }
       if (action === 'list_agenda') {
         const now = new Date()
-        const dates = { date: data.date as string | undefined, startDate: data.startDate as string | undefined, endDate: data.endDate as string | undefined, timeZone: data.timeZone as string }
-        const range = resolveQueryRange(dates.date || dates.startDate ? dates : { ...dates, period: 'HOJE' }, now)
+        const dates = { date: data.date as string | undefined, startDate: data.startDate as string | undefined, endDate: data.endDate as string | undefined, period: data.period as 'HOJE' | 'SEMANA_ATUAL' | 'MES_ATUAL' | 'TODOS' | undefined, timeZone: data.timeZone as string }
+        const range = resolveQueryRange(dates.date || dates.startDate ? dates : { ...dates, period: dates.period || 'HOJE' }, now)
         const start = new Date(range.start!), end = new Date(range.endExclusive!)
         const [requests, events] = await Promise.all([
           db.select({ id: serviceRequests.id, code: serviceRequests.code, clientId: serviceRequests.clientId, clientName: clients.name, scheduledAt: serviceRequests.scheduledAt, status: serviceRequests.status, serviceType: serviceRequests.serviceType, assignedTeamId: serviceRequests.assignedTeamId, assignedTeamName: teams.name, archivedAt: serviceRequests.archivedAt })
@@ -287,14 +292,16 @@ export async function POST(req: NextRequest) {
         return reply({ success: true, action, ...agendaReadResult(requests, events, data, now) }, 200, correlationId)
       }
       if (action === 'list_service_requests') {
+        const [{ count: totalCount }] = await db.select({ count: sql<number>`count(*)::int` }).from(serviceRequests).where(isNull(serviceRequests.archivedAt))
         const rows = await db.select({ id: serviceRequests.id, code: serviceRequests.code, clientId: serviceRequests.clientId, clientName: clients.name, status: serviceRequests.status, priority: serviceRequests.priority, serviceType: serviceRequests.serviceType, scheduledAt: serviceRequests.scheduledAt, totalAmount: serviceRequests.totalAmount, addressStreet: clientAddresses.street, addressNumber: clientAddresses.number, addressComplement: clientAddresses.complement, addressNeighborhood: clientAddresses.neighborhood, addressCity: clientAddresses.city, addressState: clientAddresses.state, assignedTeamId: serviceRequests.assignedTeamId, assignedTeamName: teams.name }).from(serviceRequests).leftJoin(clients, eq(clients.id, serviceRequests.clientId)).leftJoin(clientAddresses, and(eq(clientAddresses.id, serviceRequests.addressId), eq(clientAddresses.clientId, serviceRequests.clientId))).leftJoin(teams, eq(teams.id, serviceRequests.assignedTeamId)).where(isNull(serviceRequests.archivedAt)).orderBy(desc(serviceRequests.updatedAt), asc(serviceRequests.id)).limit(100)
-        return reply({ success: true, action, requests: rows }, 200, correlationId)
+        return reply({ success: true, action, requests: rows, coverage: { totalMatching: totalCount, returned: rows.length, limit: 100, hasMore: totalCount > rows.length } }, 200, correlationId)
       }
       if (action === 'list_documents') {
         const docType = clean(data.docType, 32)
+        const [{ count: totalCount }] = await db.select({ count: sql<number>`count(*)::int` }).from(officialDocuments).where(docType ? eq(officialDocuments.docType, docType) : undefined)
         const rows = await db.select({ id: officialDocuments.id, docType: officialDocuments.docType, docNumber: officialDocuments.docNumber, clientId: officialDocuments.clientId, leadId: officialDocuments.leadId, clientName: clients.name, leadName: leads.name, serviceRequestId: officialDocuments.serviceRequestId, totalValue: officialDocuments.totalValue, status: officialDocuments.status, issuedAt: officialDocuments.issuedAt }).from(officialDocuments).leftJoin(clients, eq(officialDocuments.clientId, clients.id)).leftJoin(leads, eq(officialDocuments.leadId, leads.id)).where(docType ? eq(officialDocuments.docType, docType) : undefined).orderBy(desc(officialDocuments.updatedAt)).limit(100)
         const documents = rows.map(({ clientName, leadName, ...row }) => ({ ...row, recipientType: row.leadId ? 'lead' : 'client', recipientName: row.leadId ? leadName : clientName }))
-        return reply({ success: true, action, documents }, 200, correlationId)
+        return reply({ success: true, action, documents, coverage: { totalMatching: totalCount, returned: documents.length, limit: 100, hasMore: totalCount > documents.length } }, 200, correlationId)
       }
       const replay = await db.select({ id: sofiaEvents.id }).from(sofiaEvents).where(eq(sofiaEvents.idempotencyKey, correlationId)).limit(1)
       if (replay[0]) return reply({ success: true, alreadyProcessed: true, action }, 200, correlationId)
@@ -335,6 +342,12 @@ export async function POST(req: NextRequest) {
         if (!entry) return reply({ success: false, error: 'Lançamento financeiro não encontrado.' }, 404, correlationId)
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, entryId: entry.id, fields: Object.keys(data).filter(key => key !== 'entryId') }, intentDetected: 'financial_update_entry', status: 'PROCESSED' })
         return reply({ success: true, action, entry: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao, status: entry.status } }, 200, correlationId)
+      }
+      if (action === 'delete_financial_entry') {
+        const [entry] = await db.delete(financeiroLancamentos).where(eq(financeiroLancamentos.id, String(data.entryId))).returning()
+        if (!entry) return reply({ success: false, error: 'Lançamento financeiro não encontrado.' }, 404, correlationId)
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, entryId: entry.id, type: entry.tipo, amount: entry.valor }, intentDetected: 'financial_delete_entry', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao } }, 200, correlationId)
       }
       if (action === 'create_team') {
         const [team] = await db.insert(teams).values({ name: clean(data.name, 160), leaderName: clean(data.leaderName, 160), phone: clean(data.phone, 32) || null, isActive: data.isActive !== false }).returning()
@@ -410,6 +423,15 @@ export async function POST(req: NextRequest) {
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, documentId, removed }, intentDetected: 'document_delete', status: 'PROCESSED' })
         return reply({ success: true, action, removed }, 200, correlationId)
       }
+      if (action === 'delete_service_draft') {
+        const draftId = String(data.draftId)
+        const [draft] = await db.select({ id: sofiaDrafts.id, status: sofiaDrafts.status }).from(sofiaDrafts).where(eq(sofiaDrafts.id, draftId)).limit(1)
+        if (!draft) return reply({ success: false, error: 'Rascunho não encontrado.' }, 404, correlationId)
+        if (draft.status === SOFIA_DRAFT_STATUS.CONVERTED) return reply({ success: false, error: 'Rascunho já convertido em documento oficial não pode ser excluído.' }, 409, correlationId)
+        await db.delete(sofiaDrafts).where(eq(sofiaDrafts.id, draftId))
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, draftId }, intentDetected: 'draft_delete', status: 'PROCESSED' })
+        return reply({ success: true, action, deleted: { id: draftId } }, 200, correlationId)
+      }
       const vehicleName = clean(data.vehicleName, 160)
       const matches = data.vehicleId
         ? await db.select().from(vehicles).where(eq(vehicles.id, String(data.vehicleId))).limit(1)
@@ -422,11 +444,19 @@ export async function POST(req: NextRequest) {
       return reply({ success: true, action, vehicle: safeVehicleSummary(archived || vehicle) }, 200, correlationId)
     }
 
+    if (isSofiaDomainAction((rawBody as Record<string, unknown> | null)?.action)) {
+      return reply({ success: false, error: domain.error }, 422, correlationId)
+    }
+
     const parsed = parseSofiaClientAction(rawBody)
     if (!parsed.ok) return reply({ success: false, error: parsed.error }, 422, correlationId)
     const { action, data } = parsed
     if (action !== 'list_clients') { const replay = await db.select().from(sofiaEvents).where(eq(sofiaEvents.idempotencyKey, correlationId)).limit(1); if (replay.length) return reply({ success: true, alreadyProcessed: true, action }, 200, correlationId) }
-    if (action === 'list_clients') { const rows = await db.select().from(clients).where(eq(clients.isActive, true)).orderBy(desc(clients.updatedAt)).limit(50); return reply({ success: true, action, clients: rows.map(safeClientSummary) }, 200, correlationId) }
+    if (action === 'list_clients') {
+      const [{ count: totalCount }] = await db.select({ count: sql<number>`count(*)::int` }).from(clients).where(eq(clients.isActive, true))
+      const rows = await db.select().from(clients).where(eq(clients.isActive, true)).orderBy(desc(clients.updatedAt)).limit(50)
+      return reply({ success: true, action, clients: rows.map(safeClientSummary), coverage: { totalMatching: totalCount, returned: rows.length, limit: 50, hasMore: totalCount > rows.length } }, 200, correlationId)
+    }
     if (action === 'get_client_profile') {
       const clientId = typeof data.clientId === 'string' ? data.clientId : null
       const name = typeof data.name === 'string' ? clean(data.name, 160) : ''
@@ -455,7 +485,15 @@ export async function POST(req: NextRequest) {
     }
     if (action === 'create_client') {
       const phone = String(data.phone).trim(); const name = String(data.name).trim()
-      const [client] = await db.insert(clients).values({ type: typeof data.type === 'string' ? data.type.slice(0, 32) : 'PF', name, phone, normalizedPhone: digits(phone), document: data.document ? digits(data.document) : null, email: typeof data.email === 'string' ? data.email.slice(0, 160) : null, contactPerson: typeof data.contactPerson === 'string' ? data.contactPerson.slice(0, 160) : null, source: typeof data.source === 'string' ? data.source.slice(0, 32) : undefined, recurrence: typeof data.recurrence === 'string' ? data.recurrence.slice(0, 32) : undefined, notes: typeof data.notes === 'string' ? data.notes.slice(0, 2000) : null }).returning()
+      const normalizedPhone = digits(phone)
+      const normalizedDocument = data.document ? digits(data.document) : null
+      const dupConditions = [eq(clients.normalizedPhone, normalizedPhone)]
+      if (normalizedDocument) dupConditions.push(eq(clients.document, normalizedDocument))
+      const [existing] = await db.select().from(clients).where(and(eq(clients.isActive, true), or(...dupConditions))).limit(1)
+      if (existing) {
+        return reply({ success: false, action, error: 'Já existe um cliente ativo cadastrado com este telefone ou documento.', existingClient: safeClientSummary(existing) }, 409, correlationId)
+      }
+      const [client] = await db.insert(clients).values({ type: typeof data.type === 'string' ? data.type.slice(0, 32) : 'PF', name, phone, normalizedPhone, document: normalizedDocument, email: typeof data.email === 'string' ? data.email.slice(0, 160) : null, contactPerson: typeof data.contactPerson === 'string' ? data.contactPerson.slice(0, 160) : null, source: typeof data.source === 'string' ? data.source.slice(0, 32) : undefined, recurrence: typeof data.recurrence === 'string' ? data.recurrence.slice(0, 32) : undefined, notes: typeof data.notes === 'string' ? data.notes.slice(0, 2000) : null }).returning()
       await db.insert(clientAddresses).values({ clientId: client.id, street: clean(data.street, 180) || 'Endereço a confirmar', number: clean(data.number, 32) || 'S/N', complement: clean(data.complement, 120) || null, floorOrUnit: clean(data.floorOrUnit, 120) || null, neighborhood: clean(data.neighborhood, 120) || 'Bairro a confirmar', city: clean(data.city, 120) || 'Niterói', state: clean(data.state, 2).toUpperCase() || 'RJ', zipCode: clean(data.zipCode, 16) || null, referencePoint: clean(data.referencePoint, 200) || null, serviceAccessNotes: clean(data.serviceAccessNotes, 2000) || null, propertyType: clean(data.propertyType, 64) || undefined, needsCondominiumAuthorization: data.needsCondominiumAuthorization === true })
       await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, clientId: client.id }, intentDetected: 'crm_create_client', status: 'PROCESSED' })
       return reply({ success: true, action, client: safeClientSummary(client) }, 201, correlationId)
