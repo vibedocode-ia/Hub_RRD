@@ -1,3 +1,6 @@
+### V1.02.04 (2026-12-16) - Sofia/MCP: list_archived_clients, unarchive_client, create_service_request, clientId no financeiro e mensagem clara para valor negativo
+- **Release:** Site + Hub RRD.
+
 ### V1.02.03 (2026-12-16) - Correcoes Sofia/MCP: agenda por periodo, MES_ANTERIOR financeiro, cobertura, id equipes, deduplicacao CRM, validacao rascunhos e exclusao
 - **Release:** Site + Hub RRD.
 

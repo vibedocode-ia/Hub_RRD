@@ -6,7 +6,7 @@ export const timeZone = z.string().max(80).refine(value => {
   try { new Intl.DateTimeFormat('en', { timeZone: value }).format(); return true } catch { return false }
 }).default('America/Sao_Paulo')
 export const positiveDecimal = z.union([z.string(), z.number()]).transform(String)
-  .refine(value => /^\d+(?:[.,]\d{1,2})?$/.test(value) && Number.isFinite(Number(value.replace(',', '.'))) && Number(value.replace(',', '.')) > 0 && Number(value.replace(',', '.')) <= 10_000_000, 'Número decimal inválido.')
+  .refine(value => /^\d+(?:[.,]\d{1,2})?$/.test(value) && Number.isFinite(Number(value.replace(',', '.'))) && Number(value.replace(',', '.')) > 0 && Number(value.replace(',', '.')) <= 10_000_000, 'Valor deve ser um número positivo maior que zero.')
   .transform(value => value.replace(',', '.'))
 const rangeFields = { date: calendarDate.optional(), startDate: calendarDate.optional(), endDate: calendarDate.optional(), timeZone }
 const validRange = (data: { date?: string; startDate?: string; endDate?: string }) => !((data.date && (data.startDate || data.endDate)) || Boolean(data.startDate) !== Boolean(data.endDate) || (data.startDate && data.endDate && data.startDate > data.endDate))
@@ -25,6 +25,7 @@ const financeFields = {
   type: z.enum(['RECEITA', 'DESPESA']), amount: positiveDecimal,
   description: z.string().trim().min(2).max(300), category: z.string().trim().min(1).max(100).optional(),
   status: z.enum(['PENDENTE', 'EFETIVADO', 'ATRASADO', 'CANCELADO']).optional(), date: calendarDate.optional(),
+  clientId: z.string().uuid().optional(),
 }
 export const financialCreateSchema = z.object(financeFields).strict()
 export const financialUpdateSchema = z.object(financeFields).partial().extend({ entryId: z.string().uuid() }).strict().refine(data => Object.keys(data).some(key => key !== 'entryId'), 'Nenhum campo informado.')

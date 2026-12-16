@@ -326,9 +326,13 @@ export async function POST(req: NextRequest) {
       if (action === 'create_financial_entry') {
         const input = FinancialEntrySchema.safeParse({ tipo: data.type, valor: data.amount, descricao: data.description, categoria: data.category || 'GERAL', status: data.status || 'EFETIVADO', data: data.date })
         if (!input.success) return reply({ success: false, error: 'Lançamento financeiro inválido.' }, 422, correlationId)
-        const [entry] = await db.insert(financeiroLancamentos).values({ tipo: input.data.tipo, valor: input.data.valor.toFixed(2), descricao: input.data.descricao, categoria: input.data.categoria || 'GERAL', status: input.data.status, data: new Date(`${input.data.data}T12:00:00.000Z`) }).returning()
-        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, entryId: entry.id, type: entry.tipo, amount: entry.valor }, intentDetected: 'financial_create_entry', status: 'PROCESSED' })
-        return reply({ success: true, action, entry: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao, status: entry.status } }, 201, correlationId)
+        if (data.clientId) {
+          const [existingClient] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, String(data.clientId)), eq(clients.isActive, true))).limit(1)
+          if (!existingClient) return reply({ success: false, error: 'Cliente não encontrado.' }, 404, correlationId)
+        }
+        const [entry] = await db.insert(financeiroLancamentos).values({ tipo: input.data.tipo, valor: input.data.valor.toFixed(2), descricao: input.data.descricao, categoria: input.data.categoria || 'GERAL', status: input.data.status, data: new Date(`${input.data.data}T12:00:00.000Z`), ...(data.clientId ? { clientId: String(data.clientId) } : {}) }).returning()
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, entryId: entry.id, type: entry.tipo, amount: entry.valor, clientId: entry.clientId }, intentDetected: 'financial_create_entry', status: 'PROCESSED' })
+        return reply({ success: true, action, entry: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao, status: entry.status, clientId: entry.clientId } }, 201, correlationId)
       }
       if (action === 'update_financial_entry') {
         const values: Record<string, unknown> = { updatedAt: new Date() }
@@ -338,10 +342,15 @@ export async function POST(req: NextRequest) {
         if (data.category !== undefined) values.categoria = clean(data.category, 100) || null
         if (data.status !== undefined) values.status = clean(data.status, 16)
         if (data.date !== undefined) values.data = new Date(`${String(data.date)}T12:00:00.000Z`)
+        if (data.clientId !== undefined) {
+          const [existingClient] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, String(data.clientId)), eq(clients.isActive, true))).limit(1)
+          if (!existingClient) return reply({ success: false, error: 'Cliente não encontrado.' }, 404, correlationId)
+          values.clientId = String(data.clientId)
+        }
         const [entry] = await db.update(financeiroLancamentos).set(values as any).where(eq(financeiroLancamentos.id, String(data.entryId))).returning()
         if (!entry) return reply({ success: false, error: 'Lançamento financeiro não encontrado.' }, 404, correlationId)
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, entryId: entry.id, fields: Object.keys(data).filter(key => key !== 'entryId') }, intentDetected: 'financial_update_entry', status: 'PROCESSED' })
-        return reply({ success: true, action, entry: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao, status: entry.status } }, 200, correlationId)
+        return reply({ success: true, action, entry: { id: entry.id, type: entry.tipo, amount: entry.valor, description: entry.descricao, status: entry.status, clientId: entry.clientId } }, 200, correlationId)
       }
       if (action === 'delete_financial_entry') {
         const [entry] = await db.delete(financeiroLancamentos).where(eq(financeiroLancamentos.id, String(data.entryId))).returning()
@@ -384,6 +393,37 @@ export async function POST(req: NextRequest) {
         if (!item) return reply({ success: false, error: 'Equipamento não encontrado.' }, 404, correlationId)
         await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, equipmentId: item.id, fields: Object.keys(data).filter(key => key !== 'equipmentId') }, intentDetected: 'equipment_update', status: 'PROCESSED' })
         return reply({ success: true, action, equipment: { id: item.id, name: item.name, code: item.code, active: item.isActive } }, 200, correlationId)
+      }
+      if (action === 'create_service_request') {
+        const clientId = String(data.clientId)
+        const [existingClient] = await db.select({ id: clients.id }).from(clients).where(and(eq(clients.id, clientId), eq(clients.isActive, true))).limit(1)
+        if (!existingClient) return reply({ success: false, error: 'Cliente não encontrado.' }, 404, correlationId)
+        const [address] = data.addressId
+          ? await db.select({ id: clientAddresses.id }).from(clientAddresses).where(and(eq(clientAddresses.id, String(data.addressId)), eq(clientAddresses.clientId, clientId))).limit(1)
+          : await db.select({ id: clientAddresses.id }).from(clientAddresses).where(eq(clientAddresses.clientId, clientId)).orderBy(desc(clientAddresses.isMain)).limit(1)
+        if (!address) return reply({ success: false, error: 'Cliente não possui endereço cadastrado.' }, 422, correlationId)
+        const scheduledAt = data.scheduledAt ? new Date(String(data.scheduledAt)) : null
+        if (scheduledAt && Number.isNaN(scheduledAt.getTime())) return reply({ success: false, error: 'Data de agendamento inválida.' }, 422, correlationId)
+        const requestCode = `OS-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`
+        const [request] = await db.insert(serviceRequests).values({
+          code: requestCode,
+          clientId,
+          addressId: address.id,
+          sourceChannel: clean(data.sourceChannel, 32) || 'MUSE_AI',
+          priority: clean(data.priority, 32) || 'NORMAL',
+          serviceType: clean(data.serviceType, 64) || 'DESENTUPIMENTO',
+          problemReported: clean(data.problemReported, 2000),
+          status: clean(data.status, 32) || (scheduledAt ? 'AGENDADO' : 'PENDENTE'),
+          scheduledAt,
+          assignedTeamId: data.assignedTeamId ? String(data.assignedTeamId) : null,
+          vehicleId: data.vehicleId ? String(data.vehicleId) : null,
+          equipmentId: data.equipmentId ? String(data.equipmentId) : null,
+          totalAmount: data.totalAmount ? String(data.totalAmount).replace(',', '.') : '0.00',
+          internalNotes: clean(data.internalNotes, 4000) || null,
+          customerNotes: clean(data.customerNotes, 4000) || null,
+        } as any).returning()
+        await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, requestId: request.id, code: request.code }, intentDetected: 'service_request_create', status: 'PROCESSED' })
+        return reply({ success: true, action, request: { id: request.id, code: request.code, status: request.status, scheduledAt: request.scheduledAt } }, 201, correlationId)
       }
       if (action === 'update_service_request') {
         const values: Record<string, unknown> = { updatedAt: new Date() }
@@ -457,6 +497,11 @@ export async function POST(req: NextRequest) {
       const rows = await db.select().from(clients).where(eq(clients.isActive, true)).orderBy(desc(clients.updatedAt)).limit(50)
       return reply({ success: true, action, clients: rows.map(safeClientSummary), coverage: { totalMatching: totalCount, returned: rows.length, limit: 50, hasMore: totalCount > rows.length } }, 200, correlationId)
     }
+    if (action === 'list_archived_clients') {
+      const [{ count: totalCount }] = await db.select({ count: sql<number>`count(*)::int` }).from(clients).where(eq(clients.isActive, false))
+      const rows = await db.select().from(clients).where(eq(clients.isActive, false)).orderBy(desc(clients.updatedAt)).limit(50)
+      return reply({ success: true, action, clients: rows.map(safeClientSummary), coverage: { totalMatching: totalCount, returned: rows.length, limit: 50, hasMore: totalCount > rows.length } }, 200, correlationId)
+    }
     if (action === 'get_client_profile') {
       const clientId = typeof data.clientId === 'string' ? data.clientId : null
       const name = typeof data.name === 'string' ? clean(data.name, 160) : ''
@@ -505,6 +550,12 @@ export async function POST(req: NextRequest) {
       if (!archived) return reply({ success: false, error: 'Cliente ativo não encontrado.' }, 404, correlationId)
       await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, clientId: id }, intentDetected: 'crm_archive_client', status: 'PROCESSED' })
       return reply({ success: true, action, client: safeClientSummary(archived) }, 200, correlationId)
+    }
+    if (action === 'unarchive_client') {
+      const [restored] = await db.update(clients).set({ isActive: true, updatedAt: new Date() }).where(and(eq(clients.id, id), eq(clients.isActive, false))).returning()
+      if (!restored) return reply({ success: false, error: 'Cliente arquivado não encontrado.' }, 404, correlationId)
+      await db.insert(sofiaEvents).values({ senderPhone: String((rawBody as Record<string, unknown>).senderPhone), idempotencyKey: correlationId, rawPayload: { action, clientId: id }, intentDetected: 'crm_unarchive_client', status: 'PROCESSED' })
+      return reply({ success: true, action, client: safeClientSummary(restored) }, 200, correlationId)
     }
     if (action === 'delete_client') {
       const blockers = await clientPurgeCounts(id)

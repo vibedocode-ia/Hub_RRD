@@ -120,9 +120,9 @@ export function pendingDraftFields(input: z.infer<typeof SofiaCreateDraftRequest
 
 
 // CRM Sofia: contrato fechado para clientes, separado das ações operacionais.
-export type SofiaClientAction = 'list_clients' | 'get_client_profile' | 'create_client' | 'update_client' | 'archive_client' | 'delete_client'
+export type SofiaClientAction = 'list_clients' | 'list_archived_clients' | 'get_client_profile' | 'create_client' | 'update_client' | 'archive_client' | 'unarchive_client' | 'delete_client'
 
-const ACTIONS = new Set<SofiaClientAction>(['list_clients', 'get_client_profile', 'create_client', 'update_client', 'archive_client', 'delete_client'])
+const ACTIONS = new Set<SofiaClientAction>(['list_clients', 'list_archived_clients', 'get_client_profile', 'create_client', 'update_client', 'archive_client', 'unarchive_client', 'delete_client'])
 const clean = (value: unknown, limit: number) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
 
 export function digits(value: unknown) { return clean(value, 32).replace(/\D/g, '') }
@@ -176,6 +176,7 @@ export function parseSofiaClientAction(raw: unknown): { ok: true; action: SofiaC
     if (data.document && !validCpf(data.document)) return { ok: false, error: 'CPF inválido. Corrija o documento antes de atualizar.' }
   }
   if (action === 'archive_client' && !/^[0-9a-f-]{36}$/i.test(clean(data.clientId, 40))) return { ok: false, error: 'Cliente inválido.' }
+  if (action === 'unarchive_client' && !/^[0-9a-f-]{36}$/i.test(clean(data.clientId, 40))) return { ok: false, error: 'Cliente inválido.' }
   if (action === 'delete_client' && !/^[0-9a-f-]{36}$/i.test(clean(data.clientId, 40))) return { ok: false, error: 'Cliente inválido.' }
   if (action === 'delete_client' && data.force !== undefined && typeof data.force !== 'boolean') return { ok: false, error: 'Confirmação de exclusão inválida.' }
   return { ok: true, action, data }
@@ -189,7 +190,7 @@ export type SofiaDomainAction =
   | 'list_vehicles' | 'create_vehicle' | 'update_vehicle' | 'archive_vehicle'
   | 'list_teams' | 'create_team' | 'update_team'
   | 'list_equipment' | 'create_equipment' | 'update_equipment'
-  | 'list_agenda' | 'list_service_requests' | 'update_service_request'
+  | 'list_agenda' | 'list_service_requests' | 'create_service_request' | 'update_service_request'
   | 'list_documents' | 'update_document' | 'archive_document' | 'delete_document' | 'delete_service_draft'
   | 'create_catalog_service' | 'update_catalog_service' | 'archive_catalog_service'
 
@@ -197,7 +198,7 @@ const DOMAIN_ACTIONS = new Set<SofiaDomainAction>([
   'list_stock', 'adjust_stock', 'create_financial_entry', 'list_financial_entries', 'get_financial_summary', 'update_financial_entry', 'delete_financial_entry',
   'list_vehicles', 'create_vehicle', 'update_vehicle', 'archive_vehicle',
   'list_teams', 'create_team', 'update_team', 'list_equipment', 'create_equipment', 'update_equipment',
-  'list_agenda', 'list_service_requests', 'update_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document', 'delete_service_draft',
+  'list_agenda', 'list_service_requests', 'create_service_request', 'update_service_request', 'list_documents', 'update_document', 'archive_document', 'delete_document', 'delete_service_draft',
   'create_catalog_service', 'update_catalog_service', 'archive_catalog_service',
 ])
 export const isSofiaDomainAction = (action: unknown): action is SofiaDomainAction => DOMAIN_ACTIONS.has(action as SofiaDomainAction)
@@ -228,7 +229,7 @@ export function parseSofiaDomainAction(raw: unknown): { ok: true; action: SofiaD
   if (strictSchema) {
     if (Object.keys(body).some(key => !(body.centralRole === 'god_admin' ? ['action', 'data', 'centralGrantId', 'centralHubId', 'centralRole', 'senderPhone'] : ['action', 'data', 'centralContactId', 'centralClientId', 'centralHubId', 'centralRole', 'senderPhone']).includes(key))) return { ok: false, error: 'Campo de envelope não permitido.' }
     const parsed = strictSchema.safeParse(body.data === undefined ? {} : body.data)
-    if (!parsed.success) return { ok: false, error: 'Campos ou filtros inválidos para esta ação.' }
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message || 'Campos ou filtros inválidos para esta ação.' }
     data = parsed.data as Record<string, unknown>
   }
   if (action === 'list_stock' && clean(data.query, 160).length > 160) return { ok: false, error: 'Consulta de estoque inválida.' }
@@ -269,6 +270,14 @@ export function parseSofiaDomainAction(raw: unknown): { ok: true; action: SofiaD
   if (action === 'update_vehicle' && (!isUuid(data.vehicleId) || !['name', 'plate', 'type', 'isActive'].some(key => data[key] !== undefined))) return { ok: false, error: 'Veículo inválido.' }
   if (action === 'create_equipment' && !clean(data.name, 160)) return { ok: false, error: 'Equipamento inválido.' }
   if (action === 'update_equipment' && (!isUuid(data.equipmentId) || !['name', 'code', 'isActive'].some(key => data[key] !== undefined))) return { ok: false, error: 'Equipamento inválido.' }
+  if (action === 'create_service_request') {
+    if (!isUuid(data.clientId) || !clean(data.problemReported, 2000)) return { ok: false, error: 'Chamado inválido: clientId e problemReported são obrigatórios.' }
+    if (data.addressId !== undefined && !isUuid(data.addressId)) return { ok: false, error: 'Endereço inválido.' }
+    if (data.assignedTeamId !== undefined && !isUuid(data.assignedTeamId)) return { ok: false, error: 'Equipe inválida.' }
+    if (data.vehicleId !== undefined && !isUuid(data.vehicleId)) return { ok: false, error: 'Veículo inválido.' }
+    if (data.equipmentId !== undefined && !isUuid(data.equipmentId)) return { ok: false, error: 'Equipamento inválido.' }
+    if (data.totalAmount !== undefined && !decimal(data.totalAmount)) return { ok: false, error: 'Valor do chamado inválido.' }
+  }
   if (action === 'update_service_request' && (!isUuid(data.requestId) || !['leadStatus', 'priority', 'serviceType', 'problemReported', 'problemFound', 'status', 'scheduledAt', 'assignedTeamId', 'vehicleId', 'equipmentId', 'totalAmount', 'paymentMethod', 'internalNotes', 'customerNotes', 'warrantyDays', 'cancelReason'].some(key => data[key] !== undefined))) return { ok: false, error: 'Chamado inválido.' }
   if (action === 'list_documents' && data.docType !== undefined && !['ORCAMENTO', 'ORCAMENTO_TECNICO', 'RECIBO_GARANTIA', 'LAUDO_TECNICO'].includes(clean(data.docType, 32))) return { ok: false, error: 'Tipo de documento inválido.' }
   if (action === 'update_document' && (!isUuid(data.documentId) || !['status', 'paymentMethod', 'warrantyTerms', 'technicalNotes'].some(key => data[key] !== undefined))) return { ok: false, error: 'Documento inválido.' }
