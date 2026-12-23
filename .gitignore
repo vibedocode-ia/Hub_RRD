@@ -29,3 +29,29 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# migração GitHub 2026-12-22
+.env*
+*.key
+*.p12
+*.pfx
+.npmrc
+.netrc
+node_modules/
+.next/
+dist/
+build/
+out/
+.venv/
+venv/
+__pycache__/
+.gradle/
+target/
+coverage/
+.turbo/
+.cache/
+credentials/
+id_rsa*
+id_ed25519*
+*.session
+allchat-*.md

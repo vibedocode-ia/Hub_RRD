@@ -1,0 +1,41 @@
+diff --git a/src/app/(public)/portal/login/page.tsx b/src/app/(public)/portal/login/page.tsx
+index 9eabbd8..92f6e89 100644
+--- a/src/app/(public)/portal/login/page.tsx
++++ b/src/app/(public)/portal/login/page.tsx
+@@ -129,6 +129,11 @@ function LoginForm() {
+             </>
+           )}
+         </button>
++
++        <div className="text-center text-xs text-slate-400">
++          <p>Esqueci minha senha?</p>
++          <p className="mt-1">Envie à Sofia, pelo WhatsApp vinculado: <span className="font-semibold text-cyan-400">“Preciso recuperar minha senha de acesso ao HubRRD.”</span></p>
++        </div>
+       </form>
+ 
+       <div className="mt-8 pt-6 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-500">
+diff --git a/src/app/api/internal/password-recovery/route.ts b/src/app/api/internal/password-recovery/route.ts
+index a6b8d5a..2992c68 100644
+--- a/src/app/api/internal/password-recovery/route.ts
++++ b/src/app/api/internal/password-recovery/route.ts
+@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto'
+ import { NextRequest, NextResponse } from 'next/server'
+ import { and, eq } from 'drizzle-orm'
+ import { auditEvents, db, passwordRecoveryTokens, USER_ROLES, users } from '@/db'
++import { normalizeRrdPhone } from '@/lib/sofia-local-access'
+ 
+ const TTL_MINUTES = 15
+ 
+@@ -18,8 +19,11 @@ export async function POST(req: NextRequest) {
+   if (!authorized(req)) return NextResponse.json({ error: 'Não autorizado.' }, { status: 401 })
+   if (!db) return NextResponse.json({ error: 'Banco indisponível.' }, { status: 503 })
+ 
++  const trustedPhone = normalizeRrdPhone(req.headers.get('x-sofia-trusted-phone') ?? '')
++  if (!trustedPhone) return NextResponse.json({ error: 'Identidade confiável ausente.' }, { status: 403 })
++
+   const activeGodAdmins = await db.select({ id: users.id }).from(users)
+-    .where(and(eq(users.role, USER_ROLES.OWNER), eq(users.isActive, true))).limit(2)
++    .where(and(eq(users.phone, trustedPhone), eq(users.role, USER_ROLES.OWNER), eq(users.isActive, true))).limit(2)
+   if (activeGodAdmins.length !== 1) return NextResponse.json({ error: 'Recuperação indisponível para esta configuração de acesso.' }, { status: 409 })
+ 
+   const rawToken = randomBytes(32).toString('base64url')

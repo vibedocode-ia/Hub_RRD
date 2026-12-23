@@ -1,0 +1,14 @@
+# git status captured 2026-10-08T16:39:25Z
+## porcelain=v1
+ M src/app/(public)/portal/login/page.tsx
+ M src/app/api/internal/password-recovery/route.ts
+?? .hermes-preservation/
+?? allchat-site.md
+?? src/lib/__tests__/password-recovery-sofia-owner-contract.test.ts
+## short-branch
+## main...origin/main [atrás 3]
+ M src/app/(public)/portal/login/page.tsx
+ M src/app/api/internal/password-recovery/route.ts
+?? .hermes-preservation/
+?? allchat-site.md
+?? src/lib/__tests__/password-recovery-sofia-owner-contract.test.ts

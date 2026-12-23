@@ -1,0 +1,19 @@
+# refs captured 2026-10-08T16:39:25Z
+HEAD=1e82dd35d041f054c6293124a624be59d3b04612
+HEAD_branch=main
+origin/main=03f9ea9e4cd109b7041fe42fee067e1c1183e804
+origin/HEAD=refs/remotes/origin/main
+## for-each-ref
+f21255733169952ec67442a5c75f2cf2837cca86 refs/heads/feature/leads-additive-20260929
+1e82dd35d041f054c6293124a624be59d3b04612 refs/heads/main
+084ace7352933db9eade6f62a9c81e0c110720cc refs/heads/review/leads-20260929
+03f9ea9e4cd109b7041fe42fee067e1c1183e804 refs/remotes/origin/HEAD
+2d8f28c53fc1aa07ad6048cad986c033237669de refs/remotes/origin/feat/rrd-password-hierarchy
+36049db156fc173ae2836cd48f1d7f9682b25693 refs/remotes/origin/fix/rrd-admin-documents-send
+81ac0f6d41a152cbe26cef7e388c20621822c3b8 refs/remotes/origin/fix/rrd-equal-role-inline-validation
+31f3946549240957f26c1a9d903a5b7c13b4bb61 refs/remotes/origin/fix/rrd-form-errors-modal-only
+4df11ae54c547d50ca78566e4c35d9f40ea91a85 refs/remotes/origin/fix/rrd-isactive-local-person-contract
+54aa8009f67b7b333038c58716b74914610a29d6 refs/remotes/origin/fix/rrd-local-person-is-active
+0c10a5a51a56fc5e1a5ec7ebb575d0c12e4d0bbb refs/remotes/origin/fix/rrd-sofia-authority
+03f9ea9e4cd109b7041fe42fee067e1c1183e804 refs/remotes/origin/main
+03f9ea9e4cd109b7041fe42fee067e1c1183e804 refs/remotes/origin/release/godadmin-central-crud
